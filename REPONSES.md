@@ -117,24 +117,59 @@ Un test « flaky » est un test qui réussit ou échoue de façon aléatoire san
 Playwright réduit ce risque par plusieurs mécanismes : l'attente automatique avant chaque action (l'élément doit être présent, visible et actionnable) ; les assertions web comme `toBeVisible()` ou `toHaveCount(...)` qui réessaient jusqu'à un délai maximal (5000 ms dans notre échec : « waiting for ... ») au lieu de lire l'état une seule fois ; l'exécution avec un seul worker (`Running 4 tests using 1 worker`) qui évite les interférences entre tests ; et les locators par rôle ou par texte, stables quand le style change.
 ## Partie 6 — SonarQube
 
-**Q18.** Collez votre `sonar-project.properties` complété et expliquez chaque valeur ajoutée. Pourquoi exclut-on `app/**` et `lib/api.ts` du calcul de couverture ?
+**Réponse Q18.**
+Contenu de `frontend/sonar-project.properties` :
 
-**Q19.** Analyse avec le Quality Gate TP3 : statut du gate et conditions en échec ; nombre de bugs, vulnérabilités, security hotspots et code smells ; couverture ; taux de duplication.
+    [COLLEZ ICI votre fichier complété]
 
-**Q20.** Expliquez la différence entre bug, vulnérabilité, security hotspot et code smell, avec un exemple tiré de votre rapport quand il en existe.
+- `sonar.projectKey=tp3-cours` : identifiant unique du projet dans SonarQube.
+- `sonar.sources=app,components,lib` : dossiers du code applicatif analysé (hors tests).
+- `sonar.tests=tests` : dossier des tests, analysés à part et exclus des métriques du code applicatif.
+- `sonar.javascript.lcov.reportPaths=coverage/lcov.info` : rapport de couverture produit par Vitest (chemin relatif à `frontend/`), que SonarQube importe.
 
-**Q21.** Ouvrez la vulnérabilité : quelle règle est en cause et quel est le risque ? Expliquez la correction fournie : d'où vient maintenant le mot de passe, et par quel chemin arrive-t-il jusqu'au code ? Pourquoi un secret dans le code est-il dangereux, même dans un dépôt privé ?
+On exclut `app/**` et `lib/api.ts` du calcul de couverture parce que la couverture mesurée vient uniquement des tests unitaires et de composant. Les pages de `app/` (composants serveur Next.js) sont testées par les tests E2E, et `lib/api.ts` par les tests d'intégration contre le vrai Strapi : aucun des deux n'alimente `lcov.info`. Les compter ferait baisser artificiellement la couverture alors qu'ils sont testés à un autre niveau. Ces fichiers restent analysés pour les bugs, vulnérabilités et code smells.
 
-**Q22.** Quels code smells la correction fournie de `CoursList.tsx` fait-elle disparaître ? Pour chacun : règle, sévérité, explication, et ce qui, dans le nouveau code, règle le problème.
+**Réponse Q19.**
+Statut du Quality Gate TP3 : **FAILED**. Condition en échec : « Vulnerabilities is greater than 0 » (1 vulnérabilité trouvée). Résultats de l'analyse (code global) : 0 bug, 1 vulnérabilité, 0 security hotspot, 14 code smells (15 issues au total), couverture 97,8 % (sur 27 lignes à couvrir, seuil ≥ 90 % respecté), duplication 5,6 % (sur 856 lignes). Sur le New Code, il n'y a aucune nouvelle issue et pas assez de lignes pour calculer la couverture.
 
-**Q23.** Où se trouve le code dupliqué ? Comment le supprimer ? (Ne le faites pas, décrivez seulement.)
+**Réponse Q20.**
+- **Bug** : erreur de code qui provoque un comportement incorrect à l'exécution. Aucun dans notre rapport (fiabilité A).
+- **Vulnérabilité** : faille de sécurité exploitable par un attaquant. Exemple : le mot de passe écrit en dur ligne 4 de `lib/api.ts` (sévérité Major).
+- **Security hotspot** : code sensible qu'un humain doit examiner pour décider s'il est réellement dangereux (SonarQube ne tranche pas seul). Aucun dans notre rapport.
+- **Code smell** : défaut de maintenabilité qui ne casse pas le programme mais le rend plus difficile à lire ou à modifier. Exemple : la complexité cognitive de `describeResults` dans `components/CoursList.tsx` (16 au lieu de 15 autorisés, sévérité Critical).
 
-**Q24.** Qu'est-ce que la dette technique dans SonarQube et comment est-elle exprimée ? Valeur avant et après vos corrections.
+**Réponse Q21.**
+La règle en cause est « Review this potentially hard-coded password » (détection de mot de passe codé en dur, sévérité Major, tags `cwe` et `secret`, `lib/api.ts` ligne 4). Le risque : le secret est lisible par quiconque accède au code source.
+Après correction, le mot de passe est lu avec `process.env.STRAPI_CLIENT_PASSWORD ?? ""`. Son chemin : il est défini dans le fichier `.env` (non versionné), `docker-compose.yml` le transmet au conteneur `frontend` via `STRAPI_CLIENT_PASSWORD: ${STRAPI_CLIENT_PASSWORD}`, puis Node.js le met à disposition du code dans `process.env`.
+Un secret dans le code est dangereux même dans un dépôt privé : il reste dans l'historique Git (le supprimer d'un fichier ne l'efface pas des anciens commits), il est copié dans chaque clone et chaque fork, il peut fuiter si le dépôt devient public ou si un accès est compromis, et pour le changer il faut modifier le code et redéployer.
 
-**Q25.** Que signifie « New Code » dans SonarQube ? Quelles conditions du gate TP3 portent sur le nouveau code ? Pourquoi SonarQube recommande-t-il de juger le nouveau code plutôt que le code global ?
+**Réponse Q22.**
+1. *Cognitive Complexity* : règle « Refactor this function to reduce its Cognitive Complexity from 16 to the 15 allowed », sévérité Critical. `describeResults` imbriquait de nombreux `if`/`else`. Le nouveau code sépare la logique dans `describeEmpty` et garde `describeResults` à un seul ternaire, donc chaque fonction reste sous le seuil.
+2. *« 'If' statement should not be the only statement in 'else' block »* (ligne 24), sévérité Major : un `if` isolé dans un `else` (`else { if ... }`). Le nouveau code utilise des retours anticipés (`if (query !== "") { return ... }`) sans `else`.
+3. [Autres issues de `CoursList.tsx` éventuelles de votre liste : règle, sévérité, correction.]
 
-**Q26.** Avec `sonar.qualitygate.wait=true`, que fait le scanner quand le Quality Gate est rouge ? Pourquoi est-ce utile dans un pipeline CI ?
+**Réponse Q23.**
+Le code dupliqué représente 5,6 % des 856 lignes. [Indiquez le fichier ou les fichiers vus dans Measures → Duplications → clic sur le fichier : lignes concernées.] Pour le supprimer, on factoriserait le bloc répété dans une fonction ou un composant partagé (par exemple dans `lib/` ou `components/`) appelé aux deux endroits, au lieu de copier-coller le même code.
+
+**Réponse Q24.**
+La dette technique est le temps estimé nécessaire pour corriger tous les problèmes de maintenabilité détectés, exprimée en minutes, heures ou jours d'effort (aussi sous forme de ratio : maintenabilité A quand la dette est inférieure à 5 % du coût de développement). Avant corrections : 15 issues, soit 1 h 33 min d'effort (vulnérabilité 30 min, complexité cognitive 6 min, `if` dans `else` 5 min, etc.), maintenabilité A. Après corrections : [valeur de votre analyse verte : issues et effort restant].
+
+**Réponse Q25.**
+Le « New Code » est le code ajouté ou modifié depuis une période ou une version de référence ; ici, depuis le 4 décembre 2026. Les conditions du gate TP3 portant sur le nouveau code sont celles que SonarQube y a ajoutées d'office [vérifiez dans Quality Gates → TP3 : en général aucune nouvelle issue (« Required = 0 »), couverture du nouveau code ≥ 80 %, duplication du nouveau code ≤ 3 %, security hotspots du nouveau code revus à 100 %]. SonarQube recommande de juger le nouveau code car la dette héritée ne se corrige pas d'un coup, mais on peut garantir que chaque nouvelle modification est propre : la dette cesse alors de croître, et l'équipe n'est pas bloquée par un passé qu'elle n'a pas écrit.
+
+**Réponse Q26.**
+Avec `sonar.qualitygate.wait=true`, le scanner attend que le serveur traite le rapport (jusqu'à 300 s), lit le statut du Quality Gate, puis se termine avec un code d'erreur quand il est rouge. Nous l'avons vu : `ERROR QUALITY GATE STATUS: FAILED` puis `EXECUTION FAILURE`. Dans un pipeline CI, ce code d'erreur fait échouer l'étape et bloque automatiquement le merge ou le déploiement d'un code qui ne respecte pas les critères de qualité, sans intervention humaine.
 
 ## Partie 7 — Synthèse
 
-**Q27.** Proposez l'ordre des étapes d'un pipeline CI pour ce projet (build, tests unitaires, intégration, E2E, analyse Sonar…) et justifiez-le. Quelles étapes doivent bloquer le merge d'une pull request ?
+**Réponse Q27.**
+Ordre proposé du pipeline CI, du plus rapide au plus lent (principe « fail fast ») :
+
+1. **Build** des images (`docker compose build`) : inutile de tester si le projet ne se construit pas.
+2. **Tests unitaires et de composant avec couverture** : très rapides (quelques secondes), sans stack, ils détectent les erreurs de logique au plus tôt et produisent `lcov.info`.
+3. **Démarrage de la stack** (frontend, Strapi, PostgreSQL), nécessaire pour les deux étapes suivantes.
+4. **Tests d'intégration** : plus lents, vérifient frontend ↔ Strapi.
+5. **Analyse SonarQube + Quality Gate** (après les tests unitaires car elle consomme leur couverture) ; elle peut tourner en parallèle de l'étape 4.
+6. **Tests E2E Playwright** : les plus lents et les plus fragiles, donc en dernier, pour ne les lancer que si le reste est vert.
+
+Les étapes qui doivent bloquer le merge d'une pull request sont : le build, les tests unitaires/composant, les tests d'intégration, les tests E2E et le Quality Gate SonarQube. Le principe est de s'arrêter à la première étape rouge, afin de ne pas gaspiller de temps sur les étapes lentes quand une étape rapide a déjà échoué.
